@@ -1,17 +1,37 @@
 # Phase-wise development plan — Exercise Chat Agent
 
-Each task: goal, spec, acceptance criteria, depends-on. Work happens in
+Each task: goal, spec, acceptance, depends-on. Work happens in
 Copper-Cloves repo unless stated. Sequence within phase mostly parallel —
-no dependency listed between tasks means run parallel.
+no dependency listed between tasks = run parallel.
 
 ---
 
 ## Phase 0 — Foundations & spike (de-risk before building)
 
-**Goal:** kill two unknowns that change design if wrong: Bedrock model
-availability/region, AI SDK↔MCP↔Bedrock actual streaming end-to-end.
+**Goal:** kill unknown that changes design if wrong — AI SDK↔MCP↔LLM actual streaming
+end-to-end. Bedrock model availability/region spike deferred to 0.3, no longer blocking
+start (dev builds against local Ollama first, per [[architecture]] "LLM provider").
 
-### 0.1 Bedrock access spike
+### 0.1 Local Ollama stack up
+- `docker compose up -d` from this repo's `docker-compose.yml` (postgres + ollama).
+- `docker compose exec ollama ollama pull llama3.1:8b`.
+- **Acceptance:** `ollama list` inside container shows `llama3.1:8b`; `curl
+  localhost:11434/v1/models` responds.
+- **Depends on:** none.
+
+### 0.2 AI SDK + Ollama + MCP smoke test
+- Standalone script (not in Next.js yet): `@ai-sdk/openai-compatible` pointed at
+  `http://localhost:11434/v1` + `streamText` + one dummy MCP tool (e.g. echo). Confirm
+  streaming + tool-call round trip works against `llama3.1:8b`.
+- Pin exact versions of `ai`, `@ai-sdk/openai-compatible`, `@ai-sdk/amazon-bedrock`
+  (pin now though unused till 0.3, so later provider swap not surprise version bump), `@ai-sdk/react`, `@assistant-ui/react`, `@modelcontextprotocol/sdk` —
+  check Next 16 / React 19 compat (repo on bleeding-edge majors; some AI ecosystem
+  packages lag React 19 support — verify before Phase 2, not during).
+- **Acceptance:** script streams tokens to stdout, correctly calls dummy tool, using
+  local Ollama model.
+- **Depends on:** 0.1.
+
+### 0.3 Bedrock access spike (deferred — do before Phase 4/prod cutover, not before Phase 1)
 - Confirm which Claude model(s) enabled in AWS account's Bedrock model access.
 - Confirm invocation path: direct on-demand in `ap-south-1`, or cross-region inference
   profile (e.g. APAC) needed.
@@ -20,20 +40,11 @@ availability/region, AI SDK↔MCP↔Bedrock actual streaming end-to-end.
   before touching app code.
 - **Acceptance:** one successful `InvokeModelWithResponseStream` call against target
   model from outside app. Region + model id + auth method written down — answer other
-  tasks build against.
+  tasks build against. Then repeat 0.2's smoke test against Bedrock instead of Ollama
+  to confirm provider swap actually works, not just compiles.
 - **Depends on:** AWS account access, Bedrock model access request (may need AWS console
-  approval — start first, has external lead time).
-
-### 0.2 AI SDK + Bedrock + MCP smoke test
-- Standalone script (not in Next.js yet): `@ai-sdk/amazon-bedrock` provider +
-  `streamText` + one dummy MCP tool (e.g. echo). Confirm streaming + tool-call round trip
-  works with pinned model from 0.1.
-- Pin exact versions of `ai`, `@ai-sdk/amazon-bedrock`, `@ai-sdk/react`,
-  `@assistant-ui/react`, `@modelcontextprotocol/sdk` — check Next 16 / React 19
-  compat (repo on bleeding-edge majors; some AI ecosystem packages lag React 19
-  support — verify before Phase 2, not during).
-- **Acceptance:** script streams tokens to stdout, correctly calls dummy tool.
-- **Depends on:** 0.1.
+  approval — start early once scheduled, has external lead time). No dependency on
+  0.1/0.2 completing — can run parallel if AWS access ready sooner.
 
 ---
 
@@ -89,8 +100,10 @@ yet.
 - **Depends on:** 1.1.
 
 ### 2.2 streamText wiring
-- Bedrock provider (pinned from 0.1/0.2) + MCP tools (1.2) + system prompt (1.3) +
-  message history loaded from `ChatMessage` for resolved thread.
+- Ollama provider (pinned from 0.2) behind `LLM_PROVIDER` switch (Bedrock swapped in at
+  0.3/Phase-4 cutover, not before — see [[architecture]] "LLM provider") + MCP tools
+  (1.2) + system prompt (1.3) + message history loaded from `ChatMessage` for resolved
+  thread.
 - `onFinish`: persist both user message (on request) and assistant message
   (including tool-call parts) to `ChatMessage`.
 - **Acceptance:** `curl` message, get streamed response referencing real seeded
@@ -108,7 +121,7 @@ yet.
 
 ## Phase 3 — Frontend integration
 
-**Goal:** member can chat through actual portal UI.
+**Goal:** member chat through actual portal UI.
 
 ### 3.1 `/coach` page + assistant-ui wiring
 - New Next.js page (Pages Router), auth-gated same way other member pages are.
@@ -184,7 +197,7 @@ redoing Phase 1–2 work.
 ### 5.3 Multi-agent scaffold check
 - Without building meal/wellbeing tools, confirm `agent_type` switch point
   identified in [[architecture]] actually where second agent would plug in —
-  write up short addendum here if reality diverged from plan.
+  write short addendum here if reality diverged from plan.
 - **Acceptance:** addendum note added (or "plan held, no changes" confirmed) — this
   checkpoint before scoping meal agent as own initiative.
 - **Depends on:** Phase 3 shipped.

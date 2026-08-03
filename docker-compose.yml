@@ -1,0 +1,53 @@
+# Standalone local dev stack for the exercise chat agent (Phase 0/1 smoke testing —
+# see .llm/phases.md). Not wired to Copper-Cloves yet: `postgres` here mirrors its local
+# dev DB (same user/db name/port convention as Copper-Cloves/docker-compose.yml) purely so
+# Prisma schema/scripts behave identically once this gets pointed at the real app. When
+# integrated, this file goes away and the chat schema/tools run against Copper-Cloves'
+# own docker-compose Postgres instead — see .llm/architecture.md "New Prisma models".
+#
+# ollama replaces Bedrock for local dev only. Same AI SDK `LanguageModel` interface either
+# way — swap is one env var (LLM_PROVIDER=ollama|bedrock), not a code fork. Bedrock stays
+# the prod-only path until the Phase-0 Bedrock access spike lands (.llm/phases.md 0.1).
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: copper
+      POSTGRES_PASSWORD: copper_dev
+      POSTGRES_DB: copperandcloves
+    volumes:
+      - monarch_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U copper -d copperandcloves"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - monarch_ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # NOTE (Apple Silicon / Docker Desktop): container has no Metal GPU access, inference
+    # runs CPU-only — expect it to be slow. For fast local iteration, run Ollama natively
+    # instead (`brew install ollama`) and point OLLAMA_BASE_URL at http://localhost:11434.
+    # This service is for a reproducible/CI-friendly setup, not daily-driver speed.
+    #
+    # Model is NOT pulled automatically. After `docker compose up -d`, run once:
+    #   docker compose exec ollama ollama pull llama3.1:8b
+    # (llama3.1:8b: smallest widely-available Ollama model with reliable tool-calling —
+    # required for the MCP tool-call smoke test in Phase 0.2.)
+
+volumes:
+  monarch_pg_data:
+  monarch_ollama_data:
